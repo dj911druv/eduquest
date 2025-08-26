@@ -3,6 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
 import { Clock, CheckCircle2, XCircle, ChevronRight } from "lucide-react";
+import { getLogger } from "@/lib/logger";
+import { LiveSearchSchema } from "@/lib/validation";
+import Link from "next/link";
 
 type Question = {
   id: number;
@@ -48,9 +51,19 @@ export default function LiveQuizPage() {
   const { quizId } = useParams<{ quizId: string }>();
   const search = useSearchParams();
 
-  const course = search.get("course");
-  const topic = search.get("topic");
-  const difficulty = search.get("difficulty");
+  const log = getLogger("live");
+
+  // Parse and validate search params with Zod (logs both success and failure)
+  const rawParams = Object.fromEntries(search.entries());
+  const parsed = LiveSearchSchema.safeParse(rawParams);
+  if (parsed.success) {
+    log.debug("search_params.valid", parsed.data);
+  } else {
+    log.warn("search_params.invalid", parsed.error.flatten());
+  }
+  const course = (parsed.success ? parsed.data.course : search.get("course")) ?? null;
+  const topic = (parsed.success ? parsed.data.topic : search.get("topic")) ?? null;
+  const difficulty = (parsed.success ? parsed.data.difficulty : (search.get("difficulty") as any)) ?? null;
 
   const total = QUESTIONS.length;
   const [index, setIndex] = useState(0);
@@ -109,8 +122,25 @@ export default function LiveQuizPage() {
     };
   }, [index, revealed, selected]);
 
+  // Ensure timer is cleared on unmount as an additional safety net
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+        console.debug("[LiveQuiz] timer cleared on unmount", { index });
+      }
+    };
+  }, []);
+
   function handleSelect(i: number) {
     if (selected !== null || revealed) return;
+
+    // Guard: index bounds on option
+    if (i < 0 || i >= q.options.length) {
+      log.error("selection.out_of_bounds", { i, options: q.options.length, index });
+      return;
+    }
 
     setSelected(i);
     const isCorrect = i === q.answer;
@@ -129,24 +159,52 @@ export default function LiveQuizPage() {
       setRevealed(true);
     }
 
+    // Structured log for analytics
+    log.debug("selection", { index, chosen: i, isCorrect, timeLeft });
+
     console.debug("[LiveQuiz] selection", { index, chosen: i, isCorrect });
   }
 
   function handleNext() {
     if (index < total - 1) {
+      console.debug("[LiveQuiz] next_question", { from: index, to: index + 1 });
       setIndex((i) => i + 1);
     } else {
+      // finishing — make sure we aren't leaving timers running
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+        console.debug("[LiveQuiz] timer cleared on finish", { index });
+      }
+      console.debug("[LiveQuiz] quiz_finished", { score, total });
       setRevealed(true);
     }
   }
 
-  const progress = Math.round(
-    ((index + (selected !== null || revealed ? 1 : 0)) / total) * 100
-  );
+  // Clamp progress to [0,100] for safety
+  const safeTotal = Math.max(1, total);
+  const progressCount = index + (selected !== null || revealed ? 1 : 0);
+  const progress = Math.min(100, Math.max(0, Math.round((progressCount / safeTotal) * 100)));
 
   const isFinished = index === total - 1 && (selected !== null || revealed);
 
-  if (!q) return null;
+  if (!q) {
+    log.error("question.undefined", { index, total });
+    return (
+      <div className="mx-auto max-w-2xl rounded-xl border border-rose-700/40 bg-rose-950/20 p-6 text-rose-100">
+        <h2 className="text-lg font-semibold">Question not found</h2>
+        <p className="mt-2 text-rose-200">We couldn’t load the current question. You can restart the quiz setup.</p>
+        <div className="mt-4">
+          <Link
+            href="/quiz/setup"
+            className="inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 font-medium text-white hover:bg-indigo-500 transition-colors"
+          >
+            Go to Setup
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">

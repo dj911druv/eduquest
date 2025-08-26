@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState, type ComponentType, type SVGProps } from "react";
+import { useEffect, useMemo, useState, type ComponentType, type SVGProps } from "react";
 import { useRouter } from "next/navigation";
 import { BookOpen, Atom, Calculator, Landmark } from "lucide-react";
+import { getLogger } from "@/lib/logger";
 
 type IconType = ComponentType<SVGProps<SVGSVGElement>>;
 
@@ -28,6 +29,7 @@ const difficulties = [
 
 export default function QuizSetupPage() {
   const router = useRouter();
+  const log = getLogger("setup");
   const [subject, setSubject] = useState<string | null>(null);
   const [topic, setTopic] = useState<string | null>(null);
   const [difficulty, setDifficulty] = useState<string | null>(null);
@@ -37,16 +39,25 @@ export default function QuizSetupPage() {
     return topicsBySubject[subject] ?? [];
   }, [subject]);
 
+  useEffect(() => {
+    log.debug("state", { subject, topic, difficulty, topics });
+  }, [subject, topic, difficulty, topics]);
+
   const canStart = !!subject && !!topic && !!difficulty;
 
   function handleStart() {
-    if (!canStart) return;
+    log.debug("start.attempt", { canStart, subject, topic, difficulty });
+    if (!canStart) {
+      log.warn("start.blocked", { canStart, subject, topic, difficulty });
+      return;
+    }
     const quizId = Math.random().toString(36).slice(2, 10);
     const query = new URLSearchParams({
       course: subject!,
       topic: topic!,
       difficulty: difficulty!,
     }).toString();
+    log.info("start.navigate", { quizId, subject, topic, difficulty });
     router.push(`/quiz/live/${quizId}?${query}`);
   }
 
@@ -74,9 +85,10 @@ export default function QuizSetupPage() {
                 key={s.id}
                 type="button"
                 onClick={() => {
-                  setSubject(s.id);
                   const first = topicsBySubject[s.id]?.[0] ?? null;
+                  setSubject(s.id);
                   setTopic(first);
+                  log.debug("subject.select", { id: s.id, first });
                 }}
                 className={[
                   "group rounded-xl border px-3 py-4 text-left transition-all",
@@ -118,7 +130,11 @@ export default function QuizSetupPage() {
           <select
             id="topic"
             value={topic ?? ""}
-            onChange={(e) => setTopic(e.target.value || null)}
+            onChange={(e) => {
+              const value = e.target.value || null;
+              setTopic(value);
+              log.debug("topic.select", { value });
+            }}
             className="w-full rounded-lg border border-slate-700 bg-slate-800/80 px-3 py-2 text-slate-100 outline-none ring-0 focus:border-indigo-500"
           >
             <option value="">{subject ? "Choose a topic..." : "Select a course first"}</option>
@@ -151,7 +167,10 @@ export default function QuizSetupPage() {
               <button
                 key={d.key}
                 type="button"
-                onClick={() => setDifficulty(d.key)}
+                onClick={() => {
+                  setDifficulty(d.key);
+                  log.debug("difficulty.select", { key: d.key });
+                }}
                 className={[
                   "rounded-xl border px-4 py-6 text-center font-semibold transition-colors",
                   active ? activeClasses : idleClasses,
