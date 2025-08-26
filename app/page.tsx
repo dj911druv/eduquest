@@ -1,5 +1,8 @@
+"use client";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { toast } from "sonner";
 
 export default function HomePage() {
   const recent = [
@@ -23,7 +26,7 @@ export default function HomePage() {
           </p>
         </div>
 
-        <div>
+        <div className="flex flex-col items-center gap-3">
           <Link
             href="/quiz/setup"
             className="group inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-violet-600 px-6 py-3 text-lg font-semibold text-white shadow-lg shadow-indigo-500/20 hover:scale-105 transition-transform"
@@ -31,6 +34,17 @@ export default function HomePage() {
             Start a New Quiz
             <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
           </Link>
+
+          <Button
+            variant="secondary"
+            onClick={() =>
+              toast.success("UI kit wired", {
+                description: "shadcn/ui + tokens + toasts ready",
+              })
+            }
+          >
+            Try UI Toast
+          </Button>
         </div>
 
         <div className="mt-10 text-left">
